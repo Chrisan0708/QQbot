@@ -48,6 +48,9 @@ nonebot-plugin-xxx = ["nonebot_plugin_xxx"]   # ← 再加这行，key 是发行
 nonebot-plugin-xxx==1.2.3
 ```
 
+> ⚠️ `nb plugin install` 只改 `pyproject.toml` 并把包装进 `.venv`，**不会动 `requirements.txt`**。
+> 少了这一步，本地跑得好好的，容器里就是 `Failed to import "nonebot_plugin_xxx" / No module named ...`。
+
 > 为什么不直接让镜像 `pip install .`？因为钉版本能保证 `patches/` 一直对得上，
 > 也避免某天上游发新版把现在的行为改坏。
 

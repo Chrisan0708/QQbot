@@ -13,6 +13,9 @@ dependencies = [
     "nonebot-plugin-auto-sendlike>=0.0.12",
     "nonebot-plugin-cs2radar>=0.2.2",
     "nonebot-plugin-hotsearch>=0.1.1",
+    "nonebot-plugin-status>=0.9.0",
+    "nonebot-plugin-epicfree>=0.2.12",
+    "nonebot_plugin_wordle>=0.4.5",
 ]
 
 [tool.nonebot]
@@ -34,6 +37,11 @@ nonebot-plugin-capoo = ["nonebot_plugin_capoo"]
 nonebot-plugin-auto-sendlike = ["nonebot-plugin-auto-sendlike"]
 nonebot-plugin-cs2radar = ["nonebot_plugin_cs2radar"]
 nonebot-plugin-hotsearch = ["nonebot_plugin_hotsearch"]
+nonebot-plugin-status = ["nonebot_plugin_status"]
+nonebot-plugin-epicfree = ["nonebot_plugin_epicfree"]
+nonebot_plugin_wordle = ["nonebot_plugin_wordle"]
+# nonebot-plugin-picsetu 已移除：它和 plugins/setu 注册同样的「色图 / 涩图 / setu」命令，
+# 三家图源里两家已经挂了，会先抢着回一句「稍等」再静默失败。出图统一走 plugins/setu。
 
 
 

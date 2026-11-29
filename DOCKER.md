@@ -165,6 +165,10 @@ scp "data\nonebot_plugin_cs2radar\user_bindings.db" user@服务器:/home/user/qq
 4. **中文字体**：`python:3.12-slim` 默认没有 CJK 字体，Dockerfile 装了 `fonts-noto-cjk` + `fonts-noto-color-emoji`，否则卡片中文/emoji 全是方块。
 5. **`libatomic1`**：Playwright 自带的 node 依赖它，缺了会 `libatomic.so.1: cannot open shared object file`。
 6. **补丁覆盖**：`copy` 多文件到目录会保留原文件名，模板必须逐个写目标名（已在 Dockerfile 里写死并用 `cmp` 校验）。
+7. **新插件装不进镜像**：`nb plugin install` 只改 `pyproject.toml` 并装进 `.venv`，**不会动 `requirements.txt`**；而镜像只按 `requirements.txt` 安装。所以新插件必须同步写进 `requirements.txt`，否则容器里启动就是 `Failed to load plugin ... No module named ...`（本地 `.venv` 一切正常，很有迷惑性）。
+8. **`hotsearch` 与 `epicfree` 的 httpx 冲突**：`nonebot-plugin-hotsearch==0.1.1` 的元数据写死 `httpx<0.24`，而 `epicfree` 要 `>=0.27`，一起解析会 `ResolutionImpossible`。现做法：`requirements.txt` 钉 `httpx==0.29.0`，`hotsearch` 在 Dockerfile 里用 `--no-deps` 单独装（它的请求代码由 `patches/hotsearch_init.py` 覆盖，按新 API 写的）。
+9. **`/help` 改由 `cmd_list` 出图**：旧的 `plugins/help_menu` 已挪到 `plugins_disabled/help_menu`（不再加载）。两者都匹配 `/help`，而 `help_menu` 是 `priority=0, block=True`，会把 `cmd_list` 的图菜单抢掉，所以必须停用。`cmd_list` 还会跳过 `type="library"` 的库插件——顺带说一句，`nonebot_plugin_saa` 的元信息名字居然叫「峯驰物流」，不过滤会出现在帮助图里。
+10. **`setu` 出图改由 `plugins/setu` 实现**：`nonebot-plugin-picsetu==0.0.4` 已从 `pyproject.toml` / `requirements.txt` 移除。它和 `plugins/setu` 注册**完全相同**的「色图 / 涩图 / setu」命令，且三家图源里 `image.anosu.top` 已连不上、`misaliu.top` 直接 404，于是每次 @bot 都是旧插件先抢着回一句「稍等」再静默失败，新插件即使出图也要排在后面。以后不要再把 picsetu 装回来。
 
 ## 排错
 
@@ -177,3 +181,5 @@ scp "data\nonebot_plugin_cs2radar\user_bindings.db" user@服务器:/home/user/qq
 | `capoo` 报 `ENOENT ... /app/data/nonebot_plugin_capoo/...gif` | 已修：图片改为 base64 发送（协议端不再读本地文件）。还报就说明镜像没重建，`docker compose up -d --build` |
 | 端口被占用 | Windows 版 bot 还开着，先关掉那套 |
 | 容器反复重启 | `docker compose logs qqbot` 看 `nonebot.init()` 阶段报错（多半是 `.env` 配置项不合法） |
+| 日志 `Failed to load plugin ... No module named ...` | 插件没写进 `requirements.txt`（见「已知坑 7」），补上后 `--build` 重建 |
+| `setu` 只回一句「稍等」然后没图 / 出图要十几秒 | 看日志里的 `[setu]` 行：`网络=direct` 说明代理没生效。确认 `SETU_PROXY` 指向活着的代理（容器里要写宿主机地址），或把 `SETU_IMAGE_HOST` 从 `i.pixiv.cat` 换掉；`下载超时` 多说明图床慢，可调大 `SETU_DOWNLOAD_TIMEOUT` |

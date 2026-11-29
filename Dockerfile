@@ -53,6 +53,12 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install -i "${PIP_INDEX_URL}" -r requirements.txt
 
+# 3b) hotsearch 单独 --no-deps 安装：
+#     它的包元数据写死 httpx<0.24，而 epicfree 要 httpx>=0.27，
+#     一起解析会 ResolutionImpossible；其请求代码已由 patches/hotsearch_init.py
+#     按新 httpx API 重写（依赖只有 nonebot2 / adapter / httpx，上面都已装好）
+RUN pip install -i "${PIP_INDEX_URL}" --no-deps nonebot-plugin-hotsearch==0.1.1
+
 # 4) Chromium：用 npmmirror 镜像下载，--with-deps 补齐 Linux 运行库
 RUN PLAYWRIGHT_DOWNLOAD_HOST="${PLAYWRIGHT_DOWNLOAD_HOST}" \
     playwright install --with-deps chromium

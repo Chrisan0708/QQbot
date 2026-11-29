@@ -81,6 +81,8 @@ class Config(BaseModel):
     setu_exclude_ai: bool = Field(default=False, description="是否排除 AI 生成的作品")
     setu_max_image_mb: float = Field(default=5.0, gt=0, le=30, description="单张图片大小上限（MB）")
     setu_announce: bool = Field(default=True, description="是否先回一句等待提示")
+    # 失败时把原因（ConnectTimeout / HTTP 403 / 图源没图…）一并回出去，方便排查服务器网络
+    setu_show_error_reason: bool = Field(default=True, description="取图失败时回复里是否带上原因")
     setu_cooldown: float = Field(default=5.0, ge=0, le=300, description="同一用户两次取图的冷却时间（秒）")
 
 
@@ -88,6 +90,8 @@ cfg = get_plugin_config(Config)
 
 LOLICON_API = "https://api.lolicon.app/setu/v2"
 ALCY_API = "https://t.alcy.cc/pc"
+# 国内直连也能用的随机图源（托管在国内 IP 段），留给国内云服务器当最后兜底
+LOLIAPI = "https://www.loliapi.com/acg/"
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -354,25 +358,35 @@ async def lolicon_candidates(net: Net, count: int, tag: str) -> list[Picture]:
     return pictures
 
 
-async def alcy_candidates(net: Net, count: int, tag: str) -> list[Picture]:
-    """兜底图源：t.alcy.cc 随机 pixiv 图（不支持标签）。"""
+async def _random_candidates(net: Net, count: int, tag: str, api: str, name: str) -> list[Picture]:
+    """通用兜底图源：GET 一个固定地址，直接拿图片字节（不支持标签）。"""
     limit = int(cfg.setu_max_image_mb * 1024 * 1024)
     pictures: list[Picture] = []
     for _ in range(count):
         try:
-            resp = await net.dl_get(ALCY_API)
+            resp = await net.dl_get(api)
             resp.raise_for_status()
         except httpx.HTTPError as e:
-            raise SetuError(f"备用图源请求失败（{_http_hint(e)}）") from e
+            raise SetuError(f"{name} 请求失败（{_http_hint(e)}）") from e
         data = resp.content
         if not data or _image_kind(data) is None:
-            raise SetuError("备用图源返回的不是图片")
+            raise SetuError(f"{name} 返回的不是图片")
         if len(data) > limit:
-            raise SetuError(f"备用图源返回的图太大（{len(data) / 1048576:.1f}MB）")
-        pictures.append(Picture(source="alcy", data=data, tags=[tag] if tag else [], size="regular"))
+            raise SetuError(f"{name} 返回的图太大（{len(data) / 1048576:.1f}MB）")
+        pictures.append(Picture(source=name, data=data, tags=[tag] if tag else [], size="regular"))
     if not pictures:
-        raise SetuError("备用图源没有返回图片")
+        raise SetuError(f"{name} 没有返回图片")
     return pictures
+
+
+async def alcy_candidates(net: Net, count: int, tag: str) -> list[Picture]:
+    """兜底图源：t.alcy.cc 随机 pixiv 图（不支持标签）。"""
+    return await _random_candidates(net, count, tag, ALCY_API, "alcy")
+
+
+async def loliapi_candidates(net: Net, count: int, tag: str) -> list[Picture]:
+    """兜底图源 2：loliapi 随机二次元图（国内直连友好，不支持标签）。"""
+    return await _random_candidates(net, count, tag, LOLIAPI, "loliapi")
 
 
 async def fetch_at_size(net: Net, pic: Picture, size: str) -> Picture | None:
@@ -598,16 +612,24 @@ async def _resolve(net: Net, pic: Picture, errors: list[str], deadline: float) -
 
 
 async def _collect(net: Net, count: int, tag: str, errors: list[str]) -> tuple[str, list[Picture]]:
-    """依次问主图源 / 兜底图源，返回 (图源名, 候选图)。"""
-    for name, provider in (("lolicon", lolicon_candidates), ("alcy", alcy_candidates)):
+    """依次问主图源 / 兜底图源，返回 (图源名, 候选图)。
+
+    顺序按「质量 → 可用性」排：lolicon（支持标签）→ alcy → loliapi。
+    """
+    providers = (
+        ("lolicon", lolicon_candidates),
+        ("alcy", alcy_candidates),
+        ("loliapi", loliapi_candidates),
+    )
+    for name, provider in providers:
         try:
             pictures = await provider(net, count, tag)
         except SetuError as e:
-            errors.append(f"{name}: {e}")
+            errors.append(str(e))
             logger.warning(f"[setu] 图源 {name} 失败：{e}")
             continue
         except Exception as e:  # noqa: BLE001
-            errors.append(f"{name}: {type(e).__name__}")
+            errors.append(f"{name} 异常（{type(e).__name__}）")
             logger.opt(exception=e).warning(f"[setu] 图源 {name} 未预期异常：{e!r}")
             continue
         if pictures:
@@ -692,18 +714,21 @@ async def _serve(matcher: Matcher, event: MessageEvent, count: int, tag: str) ->
         if pictures:
             sent = await _deliver(net, matcher, pictures[:count], errors, deadline)
 
-        # 主图源的图一张都没下下来（镜像抽风 / 图床 404），退回不挑标签的兜底图源，
+        # lolicon 的图一张都没下下来（镜像抽风 / 图床 404），改用不挑标签的兜底图源，
         # 总比让用户对着「图没取到」强。
-        if sent == 0 and source and source != "alcy":
-            try:
-                fallback = await alcy_candidates(net, count, tag)
-            except SetuError as e:
-                errors.append(f"alcy: {e}")
-                logger.warning(f"[setu] 兜底图源也失败：{e}")
-            else:
-                logger.info(f"[setu] 主图源 {source} 一张都没发出去，改用兜底图源")
-                source = "alcy"
+        if sent == 0 and source == "lolicon":
+            for name, provider in (("alcy", alcy_candidates), ("loliapi", loliapi_candidates)):
+                try:
+                    fallback = await provider(net, count, tag)
+                except SetuError as e:
+                    errors.append(str(e))
+                    logger.warning(f"[setu] 兜底图源 {name} 也失败：{e}")
+                    continue
+                logger.info(f"[setu] 主图源 lolicon 没出图，改用兜底图源 {name}")
+                source = name
                 sent = await _deliver(net, matcher, fallback[:count], errors, deadline)
+                if sent:
+                    break
 
     elapsed = time.monotonic() - started
     if sent:
@@ -711,7 +736,7 @@ async def _serve(matcher: Matcher, event: MessageEvent, count: int, tag: str) ->
             f"[setu] 发送完成 源={source or '?'} 张数={sent}/{count} "
             f"标签={tag!r} 网络={net_mode} 耗时={elapsed:.1f}s 失败={errors[:3]}"
         )
-        if source == "alcy" and tag:
+        if source != "lolicon" and tag:
             # 兜底图源不支持标签，明确告一声，免得用户以为标签生效了
             await _safe_send(matcher, f"按「{tag}」的图源没取到，这张是随机的~")
         if sent < count:
@@ -722,7 +747,15 @@ async def _serve(matcher: Matcher, event: MessageEvent, count: int, tag: str) ->
         f"[setu] 取图全部失败 标签={tag!r} 网络={net_mode} "
         f"耗时={elapsed:.1f}s 原因={errors[:5]}"
     )
-    await matcher.finish("图没取到（图站或图床抽风了），过一会儿再试试~")
+    # 把失败原因回给用户：管理员自己用，能直接看出是网络（ConnectTimeout/ConnectError）、
+    # 图源没图，还是图床 404，不用再去翻容器日志。
+    hint = "；".join(errors[:3]) if errors else "未知原因"
+    if len(hint) > 120:
+        hint = hint[:120] + "…"
+    if cfg.setu_show_error_reason:
+        await matcher.finish(f"图没取到（{hint}），过一会儿再试试~")
+    else:
+        await matcher.finish("图没取到（图站或图床抽风了），过一会儿再试试~")
 
 
 setu_cmd = on_command(

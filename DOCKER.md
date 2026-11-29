@@ -174,6 +174,29 @@ scp "data\nonebot_plugin_cs2radar\user_bindings.db" user@服务器:/home/user/qq
     ```
     否则 `pip install -U` 后又会变回上游原版。（之前 AI 生成的 `plugins/setu`「来点图」已删除，不要再装回来。）
 
+## 服务器上「图没取到」怎么查
+
+现在取图失败时，bot 会直接把原因回在群里（`ConnectTimeout` / `HTTP 403` / `标签太冷门` 之类），先看那条消息；不想暴露在群里就设 `SETU_SHOW_ERROR_REASON=false`。
+
+要看更细的链路，在服务器上跑体检脚本（**不用重建镜像**，从宿主机把脚本喂给容器）：
+
+```bash
+cd ~/qqbot
+docker compose exec -T qqbot python - < scripts/setu_diag.py
+```
+
+输出里每一项的含义：
+
+| 体检结果 | 结论 / 处理 |
+|---|---|
+| DNS 那行 `FAIL` | 容器 DNS 坏了：查宿主机 `/etc/resolv.conf`，或在 `docker-compose.yml` 的 `qqbot` 服务下加 `dns: [223.5.5.5, 119.29.29.29]` 后 `docker compose up -d` |
+| `TCP FAIL` / 全超时 | 服务器出网被挡（安全组、防火墙、运营商），换图源没用，得挂代理 |
+| API 返回 `403` / `503` | 图站封了云服务器 IP（lolicon 在 Cloudflare 后面），挂代理或换图源 |
+| API 正常、图片下载超时 | 图床慢：调大 `SETU_DOWNLOAD_TIMEOUT`，或把 `SETU_IMAGE_HOST` 换成别的镜像 |
+| 代理那行 `TCP FAIL` | `SETU_PROXY` 不可用；容器里不能写 `127.0.0.1`，要写宿主机网关 |
+
+图源顺序是 `lolicon`（支持标签）→ `alcy`（`t.alcy.cc`）→ `loliapi`（`www.loliapi.com`，国内直连友好），前两个在国内云服务器上被挡时，第三个通常还能用。
+
 ## 排错
 
 | 现象 | 处理 |

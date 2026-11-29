@@ -168,7 +168,11 @@ scp "data\nonebot_plugin_cs2radar\user_bindings.db" user@服务器:/home/user/qq
 7. **新插件装不进镜像**：`nb plugin install` 只改 `pyproject.toml` 并装进 `.venv`，**不会动 `requirements.txt`**；而镜像只按 `requirements.txt` 安装。所以新插件必须同步写进 `requirements.txt`，否则容器里启动就是 `Failed to load plugin ... No module named ...`（本地 `.venv` 一切正常，很有迷惑性）。
 8. **`hotsearch` 与 `epicfree` 的 httpx 冲突**：`nonebot-plugin-hotsearch==0.1.1` 的元数据写死 `httpx<0.24`，而 `epicfree` 要 `>=0.27`，一起解析会 `ResolutionImpossible`。现做法：`requirements.txt` 钉 `httpx==0.29.0`，`hotsearch` 在 Dockerfile 里用 `--no-deps` 单独装（它的请求代码由 `patches/hotsearch_init.py` 覆盖，按新 API 写的）。
 9. **`/help` 改由 `cmd_list` 出图**：旧的 `plugins/help_menu` 已挪到 `plugins_disabled/help_menu`（不再加载）。两者都匹配 `/help`，而 `help_menu` 是 `priority=0, block=True`，会把 `cmd_list` 的图菜单抢掉，所以必须停用。`cmd_list` 还会跳过 `type="library"` 的库插件——顺带说一句，`nonebot_plugin_saa` 的元信息名字居然叫「峯驰物流」，不过滤会出现在帮助图里。
-10. **`setu` 出图改由 `plugins/setu` 实现**：`nonebot-plugin-picsetu==0.0.4` 已从 `pyproject.toml` / `requirements.txt` 移除。它和 `plugins/setu` 注册**完全相同**的「色图 / 涩图 / setu」命令，且三家图源里 `image.anosu.top` 已连不上、`misaliu.top` 直接 404，于是每次 @bot 都是旧插件先抢着回一句「稍等」再静默失败，新插件即使出图也要排在后面。以后不要再把 picsetu 装回来。
+10. **「涩图插件」`nonebot-plugin-picsetu` 靠补丁才发得出图**：上游 0.0.4 的三家图源里 `image.anosu.top` 已连不上、`misaliu.top` 直接 404，图片又是发 URL 让 NapCat 自己下载 —— 这就是「老是发不出来」的根因。现在插件本体保留（显示名仍是「涩图插件」，命令 `setu / 色图 / 涩图` 不变），由 `patches/picsetu_init.py` 覆盖它的 `__init__.py`：换 lolicon + `i.pixiv.cat` 镜像、并发下载 + 超时降级、改发 base64。镜像构建时自动 `cp` 打补丁并 `cmp` 校验；**本地用 `.venv` 跑时要手动打一次**：
+    ```powershell
+    Copy-Item patches\picsetu_init.py .venv\Lib\site-packages\nonebot_plugin_picsetu\__init__.py -Force
+    ```
+    否则 `pip install -U` 后又会变回上游原版。（之前 AI 生成的 `plugins/setu`「来点图」已删除，不要再装回来。）
 
 ## 排错
 
@@ -183,3 +187,4 @@ scp "data\nonebot_plugin_cs2radar\user_bindings.db" user@服务器:/home/user/qq
 | 容器反复重启 | `docker compose logs qqbot` 看 `nonebot.init()` 阶段报错（多半是 `.env` 配置项不合法） |
 | 日志 `Failed to load plugin ... No module named ...` | 插件没写进 `requirements.txt`（见「已知坑 7」），补上后 `--build` 重建 |
 | `setu` 只回一句「稍等」然后没图 / 出图要十几秒 | 看日志里的 `[setu]` 行：`网络=direct` 说明代理没生效。确认 `SETU_PROXY` 指向活着的代理（容器里要写宿主机地址），或把 `SETU_IMAGE_HOST` 从 `i.pixiv.cat` 换掉；`下载超时` 多说明图床慢，可调大 `SETU_DOWNLOAD_TIMEOUT` |
+| `setu` 还是旧行为（只回「稍等」、日志有 KeyError/anosu） | picsetu 补丁没打上：镜像要 `--build` 重建（见「已知坑 10」），本地 `.venv` 要手动 `Copy-Item` 一次 |

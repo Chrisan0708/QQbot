@@ -96,6 +96,7 @@ sudo docker compose logs -f qqbot
 | 插件硬编码了 Windows 路径 / 在容器里报 ENOENT | 抄现有做法：改好的文件放 `patches/`，Dockerfile 里 `cp` 覆盖 + `cmp` 校验 |
 | 插件只支持群聊（`permission=GROUP`） | 想私聊也能用就去掉 permission，或改成按事件类型选发送方式（参考 `patches/hotsearch_init.py`） |
 | 插件发图片报协议端找不到文件 | 把 `Path` 改成读 `bytes` 再 `MessageSegment.image()`（参考 `patches/capoo_init.py`） |
+| 插件自己坏了（图源挂了、命令没反应、发不出图）且上游不修 | 整个 `__init__.py` 放 `patches/` 覆盖（参考 `patches/picsetu_init.py`、`patches/hotsearch_init.py`）；Dockerfile 里 `cp` + `cmp`，本地 `.venv` 再手动 `Copy-Item` 一次 |
 | 依赖和现有版本冲突 | 在 `requirements.txt` 里钉一个兼容版本，重建验证；实在不行降插件版本 |
 
 ## 自己写的小插件放哪

@@ -16,6 +16,7 @@ nonebot-plugin-status==0.9.0
 nonebot-plugin-epicfree==0.2.12
 nonebot-plugin-wordle==0.4.5
 nonebot-plugin-picsetu==0.0.4
+nonebot-plugin-simple-setu==0.2.3
 
 # hotsearch 单独装（Dockerfile 里 --no-deps），原因：
 #   它的包元数据写死 httpx<0.24，而 epicfree / picsetu 要求 httpx>=0.27，

@@ -16,7 +16,7 @@ dependencies = [
     "nonebot-plugin-status>=0.9.0",
     "nonebot-plugin-epicfree>=0.2.12",
     "nonebot_plugin_wordle>=0.4.5",
-    "nonebot-plugin-picsetu>=0.0.4",
+    "nonebot-plugin-simple-setu>=0.2.3",
 ]
 
 [tool.nonebot]
@@ -41,7 +41,7 @@ nonebot-plugin-hotsearch = ["nonebot_plugin_hotsearch"]
 nonebot-plugin-status = ["nonebot_plugin_status"]
 nonebot-plugin-epicfree = ["nonebot_plugin_epicfree"]
 nonebot_plugin_wordle = ["nonebot_plugin_wordle"]
-nonebot-plugin-picsetu = ["nonebot_plugin_picsetu"]
+nonebot-plugin-simple-setu = ["nonebot_plugin_simple_setu"]
 
 
 
